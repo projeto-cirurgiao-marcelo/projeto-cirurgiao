@@ -415,13 +415,18 @@ export default function VideoPlayerPage() {
 
   const getAllVideosInOrder = (): VideoType[] => {
     if (!course?.modules) return [];
-    const videos: VideoType[] = [];
-    for (const module of course.modules) {
-      if (module.videos) {
-        videos.push(...module.videos);
-      }
-    }
-    return videos;
+    // A API devolve módulos e submódulos numa lista só. A sequência segue a
+    // árvore: módulo raiz, depois os submódulos dele (mesma regra do mobile).
+    const modules = course.modules;
+    const byOrder = (a: { order: number }, b: { order: number }) => a.order - b.order;
+    return modules
+      .filter((m) => !m.parentModuleId)
+      .sort(byOrder)
+      .flatMap((root) => [
+        root,
+        ...modules.filter((m) => m.parentModuleId === root.id).sort(byOrder),
+      ])
+      .flatMap((m) => m.videos ?? []);
   };
 
   const getCurrentVideoIndex = (): number => {
