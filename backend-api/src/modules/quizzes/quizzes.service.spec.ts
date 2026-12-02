@@ -29,6 +29,31 @@ describe('QuizzesService', () => {
     service = module.get(QuizzesService);
   });
 
+  describe('getMostMissedQuestion', () => {
+    const row = {
+      questionId: 'q1', question: 'Qual camada?', quizId: 'quiz1',
+      videoId: 'v1', courseId: 'c1', answers: 48, wrong: 29,
+    };
+
+    it('usa a da semana quando há amostra', async () => {
+      prisma.$queryRaw.mockResolvedValueOnce([row]);
+      const result = await service.getMostMissedQuestion();
+      expect(result).toMatchObject({ questionId: 'q1', wrongPer10: 6, answers: 48, period: 'week' });
+      expect(result).not.toHaveProperty('wrong');
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    });
+
+    it('cai para o histórico quando a semana não tem amostra', async () => {
+      prisma.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([row]);
+      expect(await service.getMostMissedQuestion()).toMatchObject({ period: 'all' });
+    });
+
+    it('devolve null sem nada elegível', async () => {
+      prisma.$queryRaw.mockResolvedValue([]);
+      expect(await service.getMostMissedQuestion()).toBeNull();
+    });
+  });
+
   describe('generateQuiz', () => {
     const dto = { questionCount: 3 } as any;
 
