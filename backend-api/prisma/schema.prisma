@@ -1251,3 +1251,21 @@ model DisplayToken {
 
   @@map("display_tokens")
 }
+
+/// Banner da Home do app (carrossel abaixo da busca), gerenciado em
+/// /admin/banners. `linkUrl`: https://… (abre no navegador) ou caminho do
+/// app começando com "/" (ex.: /course/<id>); null = só imagem.
+model HomeBanner {
+  id        String   @id @default(uuid())
+  /// Rótulo interno e texto alternativo (acessibilidade) no app.
+  title     String
+  imageUrl  String
+  linkUrl   String?
+  position  Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive, position])
+  @@map("home_banners")
+}
