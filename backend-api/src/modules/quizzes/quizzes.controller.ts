@@ -15,7 +15,10 @@ import { QuizAttemptsService } from './quiz-attempts.service';
 import { GenerateQuizDto } from './dto/generate-quiz.dto';
 import { SubmitQuizDto } from './dto/submit-quiz.dto';
 import { CheckAnswerDto } from './dto/check-answer.dto';
+import { Role } from '@prisma/client';
 import { FirebaseAuthGuard } from '../firebase/guards/firebase-auth.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
 import { UserThrottlerGuard } from '../../shared/throttler/user-throttler.guard';
 import { QueueService } from '../../shared/queue/queue.service';
 import { QUEUE_NAMES } from '../../shared/queue/queue.constants';
@@ -97,6 +100,10 @@ export class QuizzesController {
    * DELETE /api/v1/quizzes/:quizId
    */
   @Delete('quizzes/:quizId')
+  // Quiz é compartilhado entre alunos e o delete leva as tentativas em cascata:
+  // só quem administra o conteúdo pode apagar.
+  @UseGuards(RolesGuard)
+  @Roles(Role.INSTRUCTOR, Role.ADMIN)
   @HttpCode(HttpStatus.OK)
   async deleteQuiz(@Param('quizId') quizId: string) {
     return this.quizzesService.deleteQuiz(quizId);
