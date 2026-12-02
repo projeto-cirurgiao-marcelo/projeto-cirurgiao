@@ -74,6 +74,7 @@ export default function EditReportScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const refreshSummary = useLivesSavedStore((s) => s.refresh);
   const [story, setStory] = useState<Story | null>(null);
+  const [gridWidth, setGridWidth] = useState(0);
   const [form, setForm] = useState<Form | null>(null);
   const [saving, setSaving] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [submitting, setSubmitting] = useState(false);
@@ -309,11 +310,12 @@ export default function EditReportScreen() {
             </View>
             <Text style={styles.hintText}>até {MEDIA_LIMITS.PHOTO.maxFiles} fotos de 15 MB e {MEDIA_LIMITS.VIDEO.maxFiles} vídeos de 500 MB</Text>
             {story.media.length > 0 && (
-              <View style={styles.mediaGrid}>
-                {story.media.map((m) => (
-                  <View key={m.id} style={styles.mediaItem}>
+              // Tamanho em pixels: `aspectRatio` dentro de linha com flexWrap resolve altura 0 no Android.
+              <View style={styles.mediaGrid} onLayout={(e) => setGridWidth(e.nativeEvent.layout.width)}>
+                {gridWidth > 0 && story.media.map((m) => (
+                  <View key={m.id} style={[styles.mediaItem, { width: (gridWidth - Spacing.sm * 2) / 3 - 1, height: (gridWidth - Spacing.sm * 2) / 3 - 1 }]}>
                     {m.kind === 'PHOTO' ? (
-                      <Image source={{ uri: m.url }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+                      <Image source={{ uri: m.url }} style={StyleSheet.absoluteFill} resizeMode="cover" resizeMethod="resize" />
                     ) : (
                       <View style={[StyleSheet.absoluteFill, styles.videoPh]}><Ionicons name="play" size={22} color={Colors.white} /></View>
                     )}
@@ -418,7 +420,7 @@ const styles = StyleSheet.create({
   secondaryBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: Colors.accent, borderRadius: BorderRadius.md, paddingHorizontal: Spacing.md, paddingVertical: Spacing.sm },
   secondaryBtnText: { color: Colors.accentDark, fontWeight: FontWeight.semibold, fontSize: FontSize.sm },
   mediaGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm, marginTop: Spacing.xs },
-  mediaItem: { width: '31%', aspectRatio: 1, borderRadius: BorderRadius.md, overflow: 'hidden', backgroundColor: Colors.accentSoft },
+  mediaItem: { borderRadius: BorderRadius.md, overflow: 'hidden', backgroundColor: Colors.accentSoft },
   videoPh: { backgroundColor: Colors.primary, justifyContent: 'center', alignItems: 'center' },
   mediaRemove: { position: 'absolute', top: 4, right: 4, width: 24, height: 24, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.9)', justifyContent: 'center', alignItems: 'center' },
   switchRow: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.md },
