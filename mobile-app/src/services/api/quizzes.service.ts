@@ -9,6 +9,19 @@ import type {
   QuizStats,
 } from '../../types/quiz.types';
 
+/** Espelha `MostMissedQuestion` do backend (quizzes.service.ts). */
+export interface MostMissedQuestion {
+  questionId: string;
+  question: string;
+  quizId: string;
+  videoId: string;
+  courseId: string;
+  /** Erros a cada 10 respostas. */
+  wrongPer10: number;
+  answers: number;
+  period: 'week' | 'all';
+}
+
 /**
  * Job status DTO returned by GET /jobs/:id.
  * Contract mirrors backend `JobStatusDto` in
@@ -198,6 +211,10 @@ export const quizzesService = {
       return null;
     }
   },
-};
 
-export default quizzesService;
+  /** Questão mais errada pelos alunos (card da Home); null = sem amostra. */
+  async mostMissed(): Promise<MostMissedQuestion | null> {
+    const response = await apiClient.get<MostMissedQuestion | null>('/quizzes/most-missed');
+    return response.data || null;
+  },
+};

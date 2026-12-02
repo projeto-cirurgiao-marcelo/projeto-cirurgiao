@@ -29,13 +29,18 @@ import {
   type MyShowcases,
   type AvailableShowcases,
 } from '../../src/services/api/showcases.service';
+import { bannersService, type HomeBanner } from '../../src/services/api/banners.service';
+import { HomeBannerCarousel } from '../../src/components/home/HomeBannerCarousel';
+import { QuizMostMissedCard } from '../../src/components/home/QuizMostMissedCard';
+import { quizzesService, type MostMissedQuestion } from '../../src/services/api/quizzes.service';
 import { ShowcaseCard } from '../../src/components/course/ShowcaseCard';
 import { LockedShowcaseCard } from '../../src/components/course/LockedShowcaseCard';
 import { logger } from '../../src/lib/logger';
 import { useNetworkStatus } from '../../src/hooks/useNetworkStatus';
 import { ProgressCardSkeleton, CourseCardSkeleton } from '../../src/components/ui/Skeleton';
 import { EnrolledCourse, Course } from '../../src/types';
-import { CourseCardHome } from '../../src/components/course/CourseCardHome';
+import { AreaCard } from '../../src/components/home/AreaCard';
+import { buildCourseAreas } from '../../src/lib/course-areas';
 import { LivesSavedBanner } from '../../src/components/lives-saved/LivesSavedBanner';
 import { getCourseProgressPercent } from '../../src/lib/course-progress';
 import useAuthStore from '../../src/stores/auth-store';
@@ -73,6 +78,8 @@ export default function HomeScreen() {
   // Vitrines publicadas não-possuídas ("Continue evoluindo") — upsell.
   // Backend já devolve vazio para admin/instrutor e acesso total.
   const [availableShowcases, setAvailableShowcases] = useState<AvailableShowcases | null>(null);
+  const [banners, setBanners] = useState<HomeBanner[]>([]);
+  const [mostMissed, setMostMissed] = useState<MostMissedQuestion | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -83,17 +90,22 @@ export default function HomeScreen() {
       const enrolled = await progressService.getEnrolledCourses();
       setEnrolledCourses(enrolled || []);
 
-      const catalog = await coursesService.findAll({ limit: 20 });
+      const catalog = await coursesService.findAll({ limit: 100 });
       // A API pode retornar PaginatedResponse ou array direto
       const courses = Array.isArray(catalog) ? catalog : (catalog.data || []);
       setAvailableCourses(courses);
 
-      const [mine, available] = await Promise.all([
+      const [mine, available, activeBanners, missed] = await Promise.all([
         showcasesService.myShowcases().catch(() => null),
         showcasesService.availableShowcases().catch(() => null),
+        // Banner e quiz nunca derrubam a Home (backend antigo sem a rota = vazio).
+        bannersService.list().catch(() => []),
+        quizzesService.mostMissed().catch(() => null),
       ]);
       setMyShowcases(mine);
       setAvailableShowcases(available);
+      setBanners(activeBanners);
+      setMostMissed(missed);
     } catch (error) {
       logger.error('[HomeTab] Erro ao carregar cursos:', error);
     } finally {
@@ -136,16 +148,8 @@ export default function HomeScreen() {
     return [...enrolledCourses, ...notEnrolled];
   }, [enrolledCourses, availableCourses]);
 
-  // Filtro de busca (cursos)
-  const filteredCourses = useMemo(() => {
-    if (!searchQuery.trim()) return allCourses;
-    const q = searchQuery.toLowerCase();
-    return allCourses.filter(
-      (c) =>
-        c.title.toLowerCase().includes(q) ||
-        c.description?.toLowerCase().includes(q)
-    ) as typeof allCourses;
-  }, [allCourses, searchQuery]);
+  // Temas: as 3 áreas fixas (mesma regra da home do web)
+  const areas = useMemo(() => buildCourseAreas(allCourses), [allCourses]);
 
   // Busca expandida: cursos + aulas + módulos
   const searchResults = useMemo((): SearchResult[] => {
@@ -244,7 +248,7 @@ export default function HomeScreen() {
           {/* Cursos skeleton */}
           <View style={styles.section}>
             <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>Cursos</Text>
+              <Text style={styles.sectionTitle}>Temas</Text>
             </View>
             <View style={styles.coursesList}>
               <CourseCardSkeleton />
@@ -394,6 +398,9 @@ export default function HomeScreen() {
           )}
         </View>
 
+        {/* Banners do admin: somem enquanto o aluno está buscando. */}
+        {searchQuery.trim() === '' && <HomeBannerCarousel banners={banners} />}
+
         {/* ============================================ */}
         {/* EM ANDAMENTO (scroll horizontal)             */}
         {/* ============================================ */}
@@ -458,12 +465,39 @@ export default function HomeScreen() {
         </TouchableOpacity>
 
         {/* ============================================ */}
+        {/* TEMAS (3 cards de área, como na home do web) */}
+        {/* ============================================ */}
+        {areas.length > 0 && (
+          <View style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>Temas</Text>
+              <TouchableOpacity
+                onPress={() => router.push('/courses/catalog')}
+                style={styles.seeAllButton}
+                hitSlop={{ top: 8, bottom: 8, left: 12, right: 12 }}
+              >
+                <Text style={styles.seeAllText}>Ver Todos</Text>
+                <Ionicons name="chevron-forward" size={14} color={Colors.accent} />
+              </TouchableOpacity>
+            </View>
+            <View style={styles.coursesList}>
+              {areas.map((area) => (
+                <AreaCard key={area.slug} area={area} />
+              ))}
+            </View>
+          </View>
+        )}
+
+        {/* Quiz: a questão mais errada pelos colegas (acima de "Continue") */}
+        <QuizMostMissedCard data={mostMissed} />
+
+        {/* ============================================ */}
         {/* MEUS CURSOS (vitrines com entitlement)       */}
         {/* ============================================ */}
         {myShowcases && !myShowcases.grantsAllContent && myShowcases.showcases.length > 0 && (
           <View style={styles.section}>
             <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>Meus Cursos</Text>
+              <Text style={styles.sectionTitle}>Continue</Text>
             </View>
             <View style={styles.showcasesList}>
               {myShowcases.showcases.map((s) => (
@@ -479,7 +513,7 @@ export default function HomeScreen() {
         {availableShowcases && availableShowcases.showcases.length > 0 && (
           <View style={styles.section}>
             <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>Continue evoluindo</Text>
+              <Text style={styles.sectionTitle}>Desbloqueie</Text>
             </View>
             <Text style={styles.sectionSubtitle}>
               Treinamentos ainda não disponíveis na sua conta. Toque para conhecer.
@@ -487,30 +521,6 @@ export default function HomeScreen() {
             <View style={styles.showcasesList}>
               {availableShowcases.showcases.map((s) => (
                 <LockedShowcaseCard key={s.id} showcase={s} />
-              ))}
-            </View>
-          </View>
-        )}
-
-        {/* ============================================ */}
-        {/* CURSOS (cards full-width verticais)          */}
-        {/* ============================================ */}
-        {filteredCourses.length > 0 && (
-          <View style={styles.section}>
-            <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>Cursos</Text>
-              <TouchableOpacity
-                onPress={() => router.push('/courses/catalog')}
-                style={styles.seeAllButton}
-                hitSlop={{ top: 8, bottom: 8, left: 12, right: 12 }}
-              >
-                <Text style={styles.seeAllText}>Ver Todos</Text>
-                <Ionicons name="chevron-forward" size={14} color={Colors.accent} />
-              </TouchableOpacity>
-            </View>
-            <View style={styles.coursesList}>
-              {filteredCourses.map((course) => (
-                <CourseCardHome key={course.id} course={course} />
               ))}
             </View>
           </View>
