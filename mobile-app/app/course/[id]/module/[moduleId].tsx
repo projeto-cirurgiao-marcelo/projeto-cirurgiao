@@ -38,6 +38,7 @@ export default function ModuleVideosScreen() {
 
   const [module, setModule] = useState<Module | null>(null);
   const [videos, setVideos] = useState<Video[]>([]);
+  const [subModules, setSubModules] = useState<Module[]>([]);
   const [completedVideos, setCompletedVideos] = useState<Set<string>>(new Set());
   const [watchedVideos, setWatchedVideos] = useState<Set<string>>(new Set());
   const [isLoading, setIsLoading] = useState(true);
@@ -53,6 +54,7 @@ export default function ModuleVideosScreen() {
       if (moduleData) {
         setModule(moduleData);
         setVideos(moduleData.videos || []);
+        setSubModules(courseData.modules?.filter(m => m.parentModuleId === moduleId) ?? []);
       }
 
       // Carregar progresso dos vídeos do curso
@@ -213,12 +215,44 @@ export default function ModuleVideosScreen() {
                 {videos.length} {videos.length === 1 ? 'aula' : 'aulas'}
               </Text>
             </View>
+            {subModules.length > 0 && (
+              <View style={[styles.metaBadge, { marginLeft: Spacing.sm }]}>
+                <Ionicons name="folder-outline" size={13} color={Colors.accent} />
+                <Text style={styles.metaBadgeText}>
+                  {subModules.length} {subModules.length === 1 ? 'submódulo' : 'submódulos'}
+                </Text>
+              </View>
+            )}
           </View>
         </View>
 
         {/* Lista de Vídeos */}
         <View style={styles.videosContainer}>
-          {videos.length === 0 ? (
+          {subModules.map((sub) => {
+            const subCount = sub.videos?.length || sub._count?.videos || 0;
+            return (
+              <TouchableOpacity
+                key={sub.id}
+                style={styles.videoCard}
+                onPress={() => router.push(`/course/${courseId}/module/${sub.id}` as any)}
+                activeOpacity={0.7}
+              >
+                <View style={[styles.videoNumber, styles.subModuleIcon]}>
+                  <Ionicons name="folder-outline" size={16} color={Colors.accent} />
+                </View>
+                <View style={styles.videoContent}>
+                  <Text style={styles.videoTitle} numberOfLines={2}>
+                    {sub.title}
+                  </Text>
+                  <Text style={styles.durationText}>
+                    {subCount} {subCount === 1 ? 'aula' : 'aulas'}
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
+              </TouchableOpacity>
+            );
+          })}
+          {videos.length === 0 && subModules.length > 0 ? null : videos.length === 0 ? (
             <View style={styles.emptyState}>
               <Ionicons name="videocam-off-outline" size={36} color={Colors.textMuted} />
               <Text style={styles.emptyTitle}>Nenhuma aula disponível</Text>
@@ -428,6 +462,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: Spacing.md,
+  },
+  subModuleIcon: {
+    backgroundColor: Colors.accentSoft,
   },
   videoNumberText: {
     color: Colors.white,

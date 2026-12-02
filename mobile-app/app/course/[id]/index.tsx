@@ -1,4 +1,4 @@
-import { courseInstructorName, courseInstructorTitle } from '../../../src/lib/course-instructor';
+import { courseInstructorName } from '../../../src/lib/course-instructor';
 /**
  * Tela de Detalhes do Curso
  * Design inspirado no layout Coursera / referência com tabs
@@ -36,7 +36,7 @@ import { useNetworkStatus } from '../../../src/hooks/useNetworkStatus';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
-type Tab = 'detalhes' | 'modulos' | 'instrutor';
+type Tab = 'detalhes' | 'modulos';
 
 export default function CourseDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -117,7 +117,13 @@ export default function CourseDetailScreen() {
     [course]
   );
 
-  const totalModules = course?.modules?.length || 0;
+  // A API devolve módulos e submódulos numa lista só; a tela lista as raízes
+  // e cada card soma as aulas dos submódulos (mesma regra da web).
+  const rootModules = useMemo(
+    () => (course?.modules ?? []).filter((m) => !m.parentModuleId),
+    [course]
+  );
+  const totalModules = rootModules.length;
   // Prioriza weightedPercentage (granular). Fallback pra binário se backend antigo.
   const progressPercentage =
     progress?.weightedPercentage ?? progress?.percentage ?? progress?.progressPercentage ?? 0;
@@ -136,7 +142,6 @@ export default function CourseDetailScreen() {
 
   const enrollmentCount = course?._count?.enrollments ?? 0;
   const instructorName = (course && courseInstructorName(course)) || 'Projeto Cirurgião';
-  const instructorTitle = (course && courseInstructorTitle(course)) || 'Instrutor';
 
   // ==========================================
   // LOADING STATE
@@ -226,10 +231,14 @@ export default function CourseDetailScreen() {
 
   const renderModulosTab = () => (
     <View style={styles.tabContent}>
-      {course.modules?.map((module, index) => {
+      {rootModules.map((module, index) => {
         const moduleThumbnail =
           module.thumbnailHorizontal || module.thumbnailVertical || module.thumbnail;
-        const videoCount = module.videos?.length || module._count?.videos || 0;
+        const countOf = (m: Module) => m.videos?.length || m._count?.videos || 0;
+        const subModules = (course.modules ?? []).filter(
+          (m) => m.parentModuleId === module.id
+        );
+        const videoCount = subModules.reduce((acc, m) => acc + countOf(m), countOf(module));
 
         return (
           <TouchableOpacity
@@ -270,6 +279,8 @@ export default function CourseDetailScreen() {
                 <Ionicons name="videocam-outline" size={13} color={Colors.accent} />
                 <Text style={styles.moduleVideoCount}>
                   {videoCount} {videoCount === 1 ? 'aula' : 'aulas'}
+                  {subModules.length > 0 &&
+                    ` · ${subModules.length} ${subModules.length === 1 ? 'submódulo' : 'submódulos'}`}
                 </Text>
               </View>
             </View>
@@ -279,30 +290,12 @@ export default function CourseDetailScreen() {
         );
       })}
 
-      {(!course.modules || course.modules.length === 0) && (
+      {rootModules.length === 0 && (
         <View style={styles.emptyTab}>
           <Ionicons name="folder-open-outline" size={32} color={Colors.textMuted} />
           <Text style={styles.emptyTabText}>Nenhum módulo disponível</Text>
         </View>
       )}
-    </View>
-  );
-
-  const renderInstrutorTab = () => (
-    <View style={styles.tabContent}>
-      <View style={styles.instructorCard}>
-        <View style={styles.instructorAvatar}>
-          <Ionicons name="person" size={32} color={Colors.white} />
-        </View>
-        <View style={styles.instructorInfo}>
-          <Text style={styles.instructorName}>{instructorName}</Text>
-          <Text style={styles.instructorRole}>{instructorTitle}</Text>
-        </View>
-      </View>
-      <Text style={styles.instructorBio}>
-        Profissional especializado com ampla experiência na área. Dedicado a transmitir
-        conhecimentos práticos e teóricos para formação de novos profissionais.
-      </Text>
     </View>
   );
 
@@ -338,7 +331,7 @@ export default function CourseDetailScreen() {
         }
       >
         {/* ===================== */}
-        {/* THUMBNAIL COM PLAY   */}
+        {/* IMAGEM DO CURSO      */}
         {/* ===================== */}
         <View style={styles.thumbnailSection}>
           <View style={styles.thumbnailWrap}>
@@ -350,17 +343,9 @@ export default function CourseDetailScreen() {
               />
             ) : (
               <View style={styles.thumbnailPlaceholder}>
-                <Ionicons name="videocam-outline" size={48} color={Colors.textMuted} />
+                <Ionicons name="image-outline" size={48} color={Colors.textMuted} />
               </View>
             )}
-            {/* Play button overlay */}
-            <TouchableOpacity
-              style={styles.playButton}
-              onPress={handleContinueWatching}
-              activeOpacity={0.8}
-            >
-              <Ionicons name="play" size={28} color={Colors.white} />
-            </TouchableOpacity>
           </View>
         </View>
 
@@ -402,12 +387,11 @@ export default function CourseDetailScreen() {
         {/* TABS                  */}
         {/* ===================== */}
         <View style={styles.tabBar}>
-          {(['detalhes', 'modulos', 'instrutor'] as Tab[]).map((tab) => {
+          {(['detalhes', 'modulos'] as Tab[]).map((tab) => {
             const isActive = activeTab === tab;
             const labels: Record<Tab, string> = {
               detalhes: 'Detalhes',
               modulos: `Módulos (${totalModules})`,
-              instrutor: 'Instrutor',
             };
             return (
               <TouchableOpacity
@@ -429,7 +413,6 @@ export default function CourseDetailScreen() {
         {/* ===================== */}
         {activeTab === 'detalhes' && renderDetalhesTab()}
         {activeTab === 'modulos' && renderModulosTab()}
-        {activeTab === 'instrutor' && renderInstrutorTab()}
 
         {/* Espaço para o botão fixo */}
         <View style={{ height: 100 }} />
@@ -559,21 +542,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: Colors.borderLight,
-  },
-  playButton: {
-    position: 'absolute',
-    top: '50%',
-    left: '50%',
-    marginTop: -28,
-    marginLeft: -28,
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: Colors.accent,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingLeft: 3, // ajuste óptico do ícone play
-    ...Shadows.lg,
   },
 
   // ---- Info Section ----
@@ -825,40 +793,6 @@ const styles = StyleSheet.create({
   emptyTabText: {
     fontSize: FontSize.md,
     color: Colors.textMuted,
-  },
-
-  // ---- Instructor Tab ----
-  instructorCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: Spacing.lg,
-  },
-  instructorAvatar: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: Colors.accent,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: Spacing.lg,
-  },
-  instructorInfo: {
-    flex: 1,
-  },
-  instructorName: {
-    fontSize: FontSize.lg,
-    fontWeight: FontWeight.bold,
-    color: Colors.text,
-  },
-  instructorRole: {
-    fontSize: FontSize.sm,
-    color: Colors.textMuted,
-    marginTop: 2,
-  },
-  instructorBio: {
-    fontSize: FontSize.md,
-    color: Colors.textSecondary,
-    lineHeight: FontSize.md * 1.6,
   },
 
   // ---- Bottom CTA ----
