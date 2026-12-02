@@ -10,6 +10,26 @@ import { VttTextService } from '../../shared/vtt/vtt-text.service';
 import { GenerateQuizDto } from './dto/generate-quiz.dto';
 import { Difficulty, QuizDifficulty } from '@prisma/client';
 
+/** Amostra e taxa de erro mínimas pra uma questão virar "a mais errada". */
+const MOST_MISSED_MIN_ANSWERS = 5;
+const MOST_MISSED_MIN_ERROR_RATE = 0.3;
+
+interface MostMissedRow {
+  questionId: string;
+  question: string;
+  quizId: string;
+  videoId: string;
+  courseId: string;
+  answers: number;
+  wrong: number;
+}
+
+export interface MostMissedQuestion extends Omit<MostMissedRow, 'wrong'> {
+  /** Erros a cada 10 respostas (arredondado). */
+  wrongPer10: number;
+  period: 'week' | 'all';
+}
+
 @Injectable()
 export class QuizzesService {
   private readonly logger = new Logger(QuizzesService.name);
@@ -199,6 +219,41 @@ export class QuizzesService {
     }
 
     return { isCorrect: question.correctAnswer === answer };
+  }
+
+  /**
+   * Questão que os alunos mais erram — card "A mais errada da semana" da Home
+   * do app. Tenta os últimos 7 dias; sem amostra, cai para todo o histórico;
+   * sem nada elegível, null (o app esconde o card). Não devolve alternativas
+   * nem gabarito.
+   */
+  async getMostMissedQuestion(): Promise<MostMissedQuestion | null> {
+    for (const period of ['week', 'all'] as const) {
+      const since = period === 'week' ? new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) : new Date(0);
+      const rows = await this.prisma.$queryRaw<MostMissedRow[]>`
+        SELECT qq."id" AS "questionId", qq."question", q."id" AS "quizId",
+               v."id" AS "videoId", m."courseId",
+               COUNT(*)::int AS "answers",
+               COUNT(*) FILTER (WHERE NOT a."isCorrect")::int AS "wrong"
+        FROM "quiz_answers" a
+        JOIN "quiz_questions" qq ON qq."id" = a."questionId"
+        JOIN "quizzes" q ON q."id" = qq."quizId"
+        JOIN "videos" v ON v."id" = q."videoId"
+        JOIN "modules" m ON m."id" = v."moduleId"
+        WHERE a."createdAt" >= ${since}
+          AND v."isPublished" AND v."deletedAt" IS NULL AND m."deletedAt" IS NULL
+        GROUP BY qq."id", q."id", v."id", m."courseId"
+        HAVING COUNT(*) >= ${MOST_MISSED_MIN_ANSWERS}
+           AND COUNT(*) FILTER (WHERE NOT a."isCorrect")::float / COUNT(*) >= ${MOST_MISSED_MIN_ERROR_RATE}
+        ORDER BY COUNT(*) FILTER (WHERE NOT a."isCorrect")::float / COUNT(*) DESC, COUNT(*) DESC
+        LIMIT 1`;
+      const row = rows[0];
+      if (row) {
+        const { wrong, ...rest } = row;
+        return { ...rest, wrongPer10: Math.round((wrong / row.answers) * 10), period };
+      }
+    }
+    return null;
   }
 
   /**

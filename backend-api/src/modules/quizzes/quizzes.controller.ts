@@ -74,6 +74,15 @@ export class QuizzesController {
   }
 
   /**
+   * Questão mais errada pelos alunos (card da Home do app); null sem amostra.
+   * GET /api/v1/quizzes/most-missed — tem que vir ANTES de quizzes/:quizId.
+   */
+  @Get('quizzes/most-missed')
+  async getMostMissed() {
+    return this.quizzesService.getMostMissedQuestion();
+  }
+
+  /**
    * Obtém um quiz específico (sem respostas corretas)
    * GET /api/v1/quizzes/:quizId
    */
