@@ -1,6 +1,6 @@
 /** Ficha de uma vida salva (direção C): nº, carimbo, ficha de campos, relato, mídia, assinatura. */
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -26,6 +26,12 @@ export default function StoryScreen() {
   }, [id]);
 
   const approved = story?.status === 'APPROVED';
+
+  // Tamanho em pixels: `aspectRatio` dentro de linha com flexWrap resolve
+  // altura 0 no Android (as fotos carregavam e ficavam invisíveis).
+  const { width: screenWidth } = useWindowDimensions();
+  const tileWidth = (screenWidth - Spacing['2xl'] * 2 - Spacing.sm) / 2;
+  const tileSize = { width: tileWidth, height: tileWidth * 0.75 };
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -73,8 +79,9 @@ export default function StoryScreen() {
           {story.media.length > 0 && (
             <View style={styles.media}>
               {story.media.map((m) =>
-                m.kind === 'VIDEO' ? <VideoTile key={m.id} url={m.url} /> : (
-                  <Image key={m.id} source={{ uri: m.url }} style={styles.mediaItem} resizeMode="cover" accessibilityLabel={m.caption ?? 'Foto do relato'} />
+                m.kind === 'VIDEO' ? <VideoTile key={m.id} url={m.url} size={tileSize} /> : (
+                  // resizeMethod="resize": foto de celular chega com 12 MP; sem isso o Android decodifica o bitmap inteiro.
+                  <Image key={m.id} source={{ uri: m.url }} style={[styles.mediaItem, tileSize]} resizeMode="cover" resizeMethod="resize" accessibilityLabel={m.caption ?? 'Foto do relato'} />
                 ),
               )}
             </View>
@@ -86,7 +93,7 @@ export default function StoryScreen() {
           </Text>
 
           <TouchableOpacity style={styles.cta} onPress={() => router.replace('/lives-saved')}>
-            <Text style={styles.ctaText}>Ver o registro</Text>
+            <Text style={styles.ctaText}>Ver todos os relatos</Text>
           </TouchableOpacity>
           <View style={{ height: Spacing['4xl'] }} />
         </ScrollView>
@@ -104,9 +111,9 @@ function Field({ label, value, mono }: { label: string; value: string; mono?: bo
   );
 }
 
-function VideoTile({ url }: { url: string }) {
+function VideoTile({ url, size }: { url: string; size: { width: number; height: number } }) {
   const player = useVideoPlayer(url, (p) => { p.loop = false; });
-  return <VideoView player={player} style={styles.mediaItem} contentFit="cover" nativeControls />;
+  return <VideoView player={player} style={[styles.mediaItem, size]} contentFit="cover" nativeControls />;
 }
 
 const styles = StyleSheet.create({
@@ -131,7 +138,7 @@ const styles = StyleSheet.create({
   question: { fontSize: FontSize.sm, color: Colors.textSecondary, fontWeight: FontWeight.medium, marginTop: Spacing.md, marginBottom: Spacing.sm },
   body: { fontSize: FontSize.base, lineHeight: FontSize.base * 1.5, color: Colors.text },
   media: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm, marginTop: Spacing.lg },
-  mediaItem: { width: '48%', aspectRatio: 4 / 3, borderRadius: BorderRadius.md, backgroundColor: Colors.accentSoft, overflow: 'hidden' },
+  mediaItem: { borderRadius: BorderRadius.md, backgroundColor: Colors.accentSoft, overflow: 'hidden' },
   sign: { marginTop: Spacing.xl, paddingTop: Spacing.md, borderTopWidth: 1, borderTopColor: Colors.border, fontSize: FontSize.sm, color: Colors.textSecondary },
   signName: { color: Colors.text, fontWeight: FontWeight.semibold },
   signCrmv: { fontFamily: MONO, fontSize: FontSize.xs },
