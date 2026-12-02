@@ -272,7 +272,7 @@ export default function CatalogScreen() {
               <>
                 {myShowcases && !myShowcases.grantsAllContent && myShowcases.showcases.length > 0 && (
                   <View style={styles.myShowcasesSection}>
-                    <Text style={styles.myShowcasesTitle}>Meus Cursos</Text>
+                    <Text style={styles.myShowcasesTitle}>Continue</Text>
                     <View style={{ gap: 10 }}>
                       {myShowcases.showcases.map((s) => (
                         <ShowcaseCard key={s.id} showcase={s} />
@@ -282,7 +282,7 @@ export default function CatalogScreen() {
                 )}
                 {availableShowcases && availableShowcases.showcases.length > 0 && (
                   <View style={styles.myShowcasesSection}>
-                    <Text style={styles.myShowcasesTitle}>Continue evoluindo</Text>
+                    <Text style={styles.myShowcasesTitle}>Desbloqueie</Text>
                     <View style={{ gap: 10 }}>
                       {availableShowcases.showcases.map((s) => (
                         <LockedShowcaseCard key={s.id} showcase={s} />
