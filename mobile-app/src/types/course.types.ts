@@ -43,6 +43,8 @@ export interface Module {
   thumbnailHorizontal: string | null;
   order: number;
   courseId: string;
+  /** null/ausente = módulo raiz; preenchido = submódulo (1 nível só). */
+  parentModuleId?: string | null;
   createdAt: string;
   updatedAt: string;
   course?: Course;

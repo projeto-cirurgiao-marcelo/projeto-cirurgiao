@@ -199,16 +199,26 @@ export default function WatchVideoScreen() {
         const videos: Video[] = [];
         const currentModuleVideos: Video[] = [];
 
-        if (courseData.modules) {
-          courseData.modules.forEach((module: Module) => {
-            if (module.videos) {
-              videos.push(...module.videos);
-              if (module.id === videoData.moduleId) {
-                currentModuleVideos.push(...module.videos);
-              }
+        // A API devolve módulos e submódulos numa lista só. A sequência de
+        // aulas segue a árvore: módulo raiz, depois os submódulos dele.
+        const byOrder = (a: Module, b: Module) => a.order - b.order;
+        const modules = courseData.modules ?? [];
+        const ordered = modules
+          .filter((m) => !m.parentModuleId)
+          .sort(byOrder)
+          .flatMap((root) => [
+            root,
+            ...modules.filter((m) => m.parentModuleId === root.id).sort(byOrder),
+          ]);
+
+        ordered.forEach((module: Module) => {
+          if (module.videos) {
+            videos.push(...module.videos);
+            if (module.id === videoData.moduleId) {
+              currentModuleVideos.push(...module.videos);
             }
-          });
-        }
+          }
+        });
 
         setAllCourseVideos(videos);
         setModuleVideos(currentModuleVideos);
