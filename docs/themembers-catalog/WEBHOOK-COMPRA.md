@@ -6,8 +6,15 @@ Código: `backend-api/src/modules/webhooks/`. Design de origem: `docs/plans/2026
 ## Contrato (confirmado na doc oficial `documentation.themembers.dev.br/webhooks`)
 
 - **Rota:** `POST /api/v1/webhooks/themembers` — pública (fora do FirebaseAuthGuard).
-- **Auth:** header `X-Signature` = HMAC-SHA256 do **corpo cru** com o `security_token` do webhook
+- **Auth:** header `X-Signature` = HMAC-SHA256 (hex) com o `security_token` do webhook
   (env `THEMEMBERS_WEBHOOK_SECRET`), comparação timing-safe. Inválido → **403**.
+  ⚠️ **Correção de 02/12/2026:** a doc oficial se contradiz — o texto diz "sobre o payload bruto",
+  os exemplos de código assinam `URL do webhook + ":" + JSON.stringify(JSON.parse(body))`. O guard
+  só aceitava o corpo cru e **recusou toda chamada real desde 31/08** (o "teste E2E em produção"
+  abaixo foi assinado por nós, com a fórmula do próprio guard). Agora aceita as duas formas; na da
+  doc a URL vem da própria requisição (host + caminho); a env opcional `THEMEMBERS_WEBHOOK_URL`
+  só é necessária se a URL cadastrada no painel TheMembers não for a do Cloud Run.
+  Hipótese ainda não confirmada com evento real: conferir nos logs do primeiro evento pós-deploy.
   Exige corpo cru: `express.raw` registrado só para este path em `main.ts` (antes do json parser).
 - **Estrutura do payload:** `{ company, payload: { id, object, event, data } }`.
   - `payload.event`: `release.access` (concede) / `revoke.access` (revoga) — só esses dois são consumidos.
