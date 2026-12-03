@@ -189,12 +189,19 @@ export class TranscriptChunkingService {
   }
 
   /**
-   * Processa todos os videos com HLS/VTT que ainda nao tem chunks
+   * Processa os vídeos com HLS/VTT que ainda não têm chunks. Pode ser
+   * interrompido e chamado de novo: quem já tem chunks é pulado.
+   * `total` = quantos faltavam; `failed` = legenda ausente ou com erro.
+   * `exclude` = ids a não tentar de novo (os que já falharam nesta carga).
    */
-  async processAllTranscripts(): Promise<{ processed: number; total: number }> {
+  async processAllTranscripts(
+    limit?: number,
+    exclude?: ReadonlySet<string>,
+  ): Promise<{ processed: number; failed: string[]; total: number }> {
     // Buscar videos que tem URL m3u8 (R2 HLS) - esses tem VTT
     const videos = await this.prisma.video.findMany({
       where: {
+        deletedAt: null,
         OR: [
           { hlsUrl: { not: null } },
           { externalUrl: { contains: '.m3u8' } },
@@ -208,21 +215,24 @@ export class TranscriptChunkingService {
     });
 
     const existingVideoIds = new Set(existingChunks.map((c) => c.videoId));
-    const videosToProcess = videos.filter(
-      (v) => !existingVideoIds.has(v.id),
+    const pending = videos.filter(
+      (v) => !existingVideoIds.has(v.id) && !exclude?.has(v.id),
     );
 
     let processed = 0;
-    for (const video of videosToProcess) {
-      const chunks = await this.processTranscript(video.id);
-      if (chunks.length > 0) {
-        processed++;
+    const failed: string[] = [];
+    for (const video of limit ? pending.slice(0, limit) : pending) {
+      try {
+        const chunks = await this.processTranscript(video.id);
+        if (chunks.length > 0) processed++;
+        else failed.push(video.id);
+      } catch (err) {
+        // Uma legenda com problema não derruba a carga das outras.
+        this.logger.error(`Falha ao processar VTT do vídeo ${video.id}`, err as Error);
+        failed.push(video.id);
       }
     }
 
-    return {
-      processed,
-      total: videosToProcess.length,
-    };
+    return { processed, failed, total: pending.length };
   }
 }
