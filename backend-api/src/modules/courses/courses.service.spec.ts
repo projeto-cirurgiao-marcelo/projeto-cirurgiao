@@ -362,84 +362,96 @@ describe('CoursesService', () => {
   });
 
   describe('searchCatalog', () => {
+    const course = { id: 'course-1', title: 'Ortopedia' };
+    const mod = { id: 'm1', title: 'Módulo 1', course };
+    const video = (id: string, title: string, description: string | null = null) =>
+      ({ id, title, description, duration: 600, module: mod }) as any;
+
+    const mockCatalog = (videos: any[], transcriptVideoIds: string[] = []) => {
+      prisma.$queryRaw.mockResolvedValue(transcriptVideoIds.map((videoId) => ({ videoId })));
+      prisma.course.findMany.mockResolvedValue([
+        { ...course, description: null, instructor: { name: 'Dr. A' } } as any,
+      ]);
+      prisma.module.findMany.mockResolvedValue([mod as any]);
+      prisma.video.findMany.mockResolvedValue(videos);
+    };
+
     it('retorna vazio sem tocar no banco quando a query é curta', async () => {
-      expect(await service.searchCatalog('a')).toEqual({ courses: [], videos: [] });
-      expect(await service.searchCatalog('  ')).toEqual({ courses: [], videos: [] });
+      const empty = { courses: [], modules: [], videos: [] };
+      expect(await service.searchCatalog('a')).toEqual(empty);
+      expect(await service.searchCatalog('  ')).toEqual(empty);
       expect(prisma.course.findMany).not.toHaveBeenCalled();
       expect(prisma.video.findMany).not.toHaveBeenCalled();
     });
 
-    it('só busca conteúdo publicado e não deletado, com lessonsCount', async () => {
-      prisma.$queryRaw.mockResolvedValue([]);
-      prisma.course.findMany.mockResolvedValue([
-        { id: 'course-1', title: 'Ortopedia', instructor: { name: 'Dr. A' } } as any,
-      ]);
-      prisma.video.findMany.mockResolvedValue([
-        {
-          id: 'video-1',
-          title: 'Aula de Ortopedia',
-          duration: 600,
-          module: { id: 'm1', title: 'Módulo 1', course: { id: 'course-1', title: 'Ortopedia' } },
-        } as any,
-      ]);
-      prisma.module.findMany.mockResolvedValue([
-        { courseId: 'course-1', _count: { videos: 7 } } as any,
-        { courseId: 'course-1', _count: { videos: 3 } } as any,
-      ]);
+    it('só carrega conteúdo publicado e não deletado, com lessonsCount', async () => {
+      mockCatalog([video('video-1', 'Aula de Ortopedia'), video('video-2', 'Sutura')]);
 
       const result = await service.searchCatalog('orto');
 
       const courseWhere = prisma.course.findMany.mock.calls[0][0]!.where as any;
       expect(courseWhere.deletedAt).toBeNull();
       expect(courseWhere.isPublished).toBe(true);
+      const moduleWhere = prisma.module.findMany.mock.calls[0][0]!.where as any;
+      expect(moduleWhere.deletedAt).toBeNull();
+      expect(moduleWhere.course.isPublished).toBe(true);
       const videoWhere = prisma.video.findMany.mock.calls[0][0]!.where as any;
       expect(videoWhere.isPublished).toBe(true);
       expect(videoWhere.module.course.isPublished).toBe(true);
 
-      expect(result.courses[0].lessonsCount).toBe(10);
-      expect(result.videos[0]).toEqual({
-        id: 'video-1',
-        title: 'Aula de Ortopedia',
-        duration: 600,
-        moduleTitle: 'Módulo 1',
-        courseId: 'course-1',
-        courseTitle: 'Ortopedia',
-        matchedIn: 'title',
-      });
+      expect(result.courses).toHaveLength(1);
+      expect(result.courses[0].lessonsCount).toBe(2);
+      expect(result.courses[0]).not.toHaveProperty('nTitle');
+      expect(result.modules).toEqual([]);
+      expect(result.videos).toEqual([
+        {
+          id: 'video-1',
+          title: 'Aula de Ortopedia',
+          duration: 600,
+          moduleTitle: 'Módulo 1',
+          courseId: 'course-1',
+          courseTitle: 'Ortopedia',
+          matchedIn: 'title',
+        },
+      ]);
     });
 
-    it('acha aula pelo termo citado na transcrição e ordena após matches de título', async () => {
-      // "TPLO" não está em nenhum título, mas a transcrição do video-2 menciona
-      prisma.$queryRaw.mockResolvedValue([{ videoId: 'video-2' }]);
-      prisma.course.findMany.mockResolvedValue([]);
-      prisma.video.findMany.mockResolvedValue([
-        {
-          id: 'video-2',
-          title: 'Osteotomia de nivelamento',
-          duration: 900,
-          module: { id: 'm1', title: 'Módulo 1', course: { id: 'course-1', title: 'Ortopedia' } },
-        } as any,
-        {
-          id: 'video-3',
-          title: 'Técnica TPLO passo a passo',
-          duration: 1200,
-          module: { id: 'm1', title: 'Módulo 1', course: { id: 'course-1', title: 'Ortopedia' } },
-        } as any,
-      ]);
+    it('acha com erro de digitação e sem acento', async () => {
+      mockCatalog([video('v1', 'Castração pelo flanco'), video('v2', 'Atração de clientes')]);
+
+      expect((await service.searchCatalog('castarcao')).videos.map((v) => v.id)).toEqual(['v1']);
+      expect((await service.searchCatalog('castracao')).videos.map((v) => v.id)).toEqual(['v1']);
+      expect((await service.searchCatalog('xyzabc')).videos).toEqual([]);
+      // catálogo fica em cache entre as buscas
+      expect(prisma.video.findMany).toHaveBeenCalledTimes(1);
+    });
+
+    it('título exato esconde o parecido; descrição e transcrição vêm depois', async () => {
+      mockCatalog(
+        [
+          video('mencao', 'Osteotomia de nivelamento'),
+          video('descricao', 'Joelho', 'Indicações da técnica TPLO'),
+          video('titulo', 'Técnica TPLO passo a passo'),
+          video('parecido', 'Tipo de fio'),
+        ],
+        ['mencao'],
+      );
 
       const result = await service.searchCatalog('TPLO');
 
-      // where do vídeo inclui os IDs vindos da transcrição
-      const videoWhere = prisma.video.findMany.mock.calls[0][0]!.where as any;
-      expect(videoWhere.OR).toEqual(
-        expect.arrayContaining([{ id: { in: ['video-2'] } }]),
-      );
-
-      // título primeiro, menção na transcrição depois (com matchedIn)
       expect(result.videos.map((v) => [v.id, v.matchedIn])).toEqual([
-        ['video-3', 'title'],
-        ['video-2', 'content'],
+        ['titulo', 'title'],
+        ['descricao', 'title'],
+        ['mencao', 'content'],
       ]);
+    });
+
+    it('sem título com todas as palavras, cai para casamento parcial', async () => {
+      mockCatalog([video('v1', 'Castração pelo flanco'), video('v2', 'OSH em gatas')]);
+
+      const ids = (await service.searchCatalog('castração gata')).videos.map((v) => v.id);
+
+      expect(ids.sort()).toEqual(['v1', 'v2']);
     });
   });
 });

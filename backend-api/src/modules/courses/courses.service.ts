@@ -7,6 +7,37 @@ import { CreateCourseDto } from './dto/create-course.dto';
 import { UpdateCourseDto } from './dto/update-course.dto';
 import { ReorderCoursesDto } from './dto/reorder-courses.dto';
 import { Course } from '@prisma/client';
+import { containsAllTokens, minTitleScore, normalizeSearch, scoreTitle } from './catalog-search';
+
+const SEARCH_CATALOG_TTL_MS = 60_000;
+
+interface SearchCatalog {
+  courses: {
+    id: string;
+    title: string;
+    description: string | null;
+    thumbnail: string | null;
+    thumbnailHorizontal: string | null;
+    thumbnailVertical: string | null;
+    instructorName: string | null;
+    instructorTitle: string | null;
+    instructor: { name: string } | null;
+    lessonsCount: number;
+    nTitle: string;
+    nDescription: string;
+  }[];
+  modules: { id: string; title: string; courseId: string; courseTitle: string; nTitle: string }[];
+  videos: {
+    id: string;
+    title: string;
+    duration: number | null;
+    moduleTitle: string;
+    courseId: string;
+    courseTitle: string;
+    nTitle: string;
+    nDescription: string;
+  }[];
+}
 
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/jpg'];
 
@@ -90,133 +121,168 @@ export class CoursesService {
   }
 
   /**
-   * Busca de catálogo pro aluno (topbar "Buscar cursos, aulas...").
-   * ILIKE em título/descrição de curso e título de aula; só conteúdo
-   * publicado e não deletado.
-   * ponytail: contains/insensitive resolve pro catálogo atual; se crescer
-   * pra dezenas de milhares de aulas, trocar por full-text/pg_trgm.
+   * Busca de catálogo pro aluno (campo de busca do app e topbar do site).
+   * Sem acento, sem maiúsculas e tolerante a erro de digitação nos títulos
+   * (ver catalog-search.ts); descrição entra por palavras contidas; aula
+   * também entra por menção na transcrição. Só conteúdo publicado e não
+   * deletado. Ordem: título exato > título parecido > descrição > transcrição.
    */
   async searchCatalog(query: string) {
-    const q = (query ?? '').trim();
-    if (q.length < 2) {
-      return { courses: [], videos: [] };
+    const raw = (query ?? '').trim();
+    const q = normalizeSearch(raw);
+    if (raw.length < 2 || q.length < 2) {
+      return { courses: [], modules: [], videos: [] };
     }
+
+    const catalog = await this.loadSearchCatalog();
 
     // Aulas que MENCIONAM o termo no conteúdo falado (transcrição Whisper).
     // Aluno raramente sabe o título exato da aula ("TPLO" não está no título,
-    // mas está na transcrição). ILIKE seq-scan é ok no volume atual
-    // (pg_trgm index se crescer).
-    const pattern = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+    // mas está na transcrição). ILIKE seq-scan é ok no volume atual.
+    const pattern = `%${raw.replace(/[\\%_]/g, '\\$&')}%`;
     const transcriptRows = await this.prisma.$queryRaw<{ videoId: string }[]>`
       SELECT DISTINCT "videoId" FROM transcript_embeddings
       WHERE "chunkText" ILIKE ${pattern}
       LIMIT 50
     `;
-    const transcriptVideoIds = transcriptRows.map((r) => r.videoId);
+    const mentioned = new Set(transcriptRows.map((r) => r.videoId));
 
-    const [courses, videos] = await Promise.all([
-      this.prisma.course.findMany({
-        where: {
-          deletedAt: null,
-          isPublished: true,
-          OR: [
-            { title: { contains: q, mode: 'insensitive' } },
-            { description: { contains: q, mode: 'insensitive' } },
-          ],
-        },
-        select: {
-          id: true,
-          title: true,
-          description: true,
-          thumbnail: true,
-          thumbnailHorizontal: true,
-          thumbnailVertical: true,
-          instructorName: true,
-          instructorTitle: true,
-          instructor: { select: { name: true } },
-        },
-        orderBy: [{ position: 'asc' }, { createdAt: 'desc' }],
-        take: 20,
-      }),
-      this.prisma.video.findMany({
-        where: {
-          deletedAt: null,
-          isPublished: true,
-          OR: [
-            { title: { contains: q, mode: 'insensitive' } },
-            { description: { contains: q, mode: 'insensitive' } },
-            ...(transcriptVideoIds.length > 0
-              ? [{ id: { in: transcriptVideoIds } }]
-              : []),
-          ],
-          module: {
-            deletedAt: null,
-            course: { deletedAt: null, isPublished: true },
-          },
-        },
-        select: {
-          id: true,
-          title: true,
-          description: true,
-          duration: true,
-          module: {
-            select: {
-              id: true,
-              title: true,
-              course: { select: { id: true, title: true } },
-            },
-          },
-        },
-        orderBy: { title: 'asc' },
-        take: 30,
-      }),
-    ]);
+    const score = <T extends { id: string; nTitle: string; nDescription?: string }>(
+      rows: T[],
+      extra?: (row: T) => number,
+    ) =>
+      rows
+        .map((row) => {
+          const title = scoreTitle(q, row.nTitle);
+          // Descrição (1) e transcrição (<1) só valem quando o título não casa por inteiro.
+          const other = containsAllTokens(q, row.nDescription ?? '') ? 1 : (extra?.(row) ?? 0);
+          return { row, title, other };
+        })
+        .filter((r) => r.title > 0 || r.other > 0);
 
-    // Contagem de aulas publicadas por curso (pro card de resultado)
-    const lessonCounts = new Map<string, number>();
-    if (courses.length > 0) {
-      const modules = await this.prisma.module.findMany({
-        where: { deletedAt: null, courseId: { in: courses.map((c) => c.id) } },
-        select: {
-          courseId: true,
-          _count: {
-            select: { videos: { where: { deletedAt: null, isPublished: true } } },
-          },
-        },
-      });
-      for (const m of modules) {
-        lessonCounts.set(m.courseId, (lessonCounts.get(m.courseId) ?? 0) + m._count.videos);
-      }
-    }
+    const courses = score(catalog.courses);
+    const modules = score(catalog.modules);
+    const videos = score(catalog.videos, (v) => (mentioned.has(v.id) ? 0.5 : 0));
+    const floor = minTitleScore([...courses, ...modules, ...videos].map((r) => r.title));
+
+    const rank = <R extends { row: { nTitle: string }; title: number; other: number }>(rows: R[]) =>
+      rows
+        .map((r) => ({ ...r, score: r.title >= floor ? Math.max(r.title, r.other) : r.other }))
+        .filter((r) => r.score > 0)
+        .sort((a, b) => b.score - a.score || a.row.nTitle.localeCompare(b.row.nTitle));
 
     return {
-      courses: courses.map((c) => ({
-        ...c,
-        lessonsCount: lessonCounts.get(c.id) ?? 0,
-      })),
-      videos: videos
-        .map((v) => {
-          const ql = q.toLowerCase();
-          const matchedIn =
-            v.title.toLowerCase().includes(ql) ||
-            (v.description ?? '').toLowerCase().includes(ql)
-              ? ('title' as const)
-              : ('content' as const);
-          return {
-            id: v.id,
-            title: v.title,
-            duration: v.duration,
-            moduleTitle: v.module.title,
-            courseId: v.module.course.id,
-            courseTitle: v.module.course.title,
-            matchedIn,
-          };
-        })
-        // Matches de título primeiro; menções na transcrição depois
-        .sort((a, b) =>
-          a.matchedIn === b.matchedIn ? 0 : a.matchedIn === 'title' ? -1 : 1,
-        ),
+      courses: rank(courses)
+        .slice(0, 20)
+        .map(({ row: { nTitle, nDescription, ...course } }) => course),
+      modules: rank(modules)
+        .slice(0, 10)
+        .map(({ row: { nTitle, ...module } }) => module),
+      videos: rank(videos)
+        .slice(0, 30)
+        .map(({ row: { nTitle, nDescription, ...video }, score }) => ({
+          ...video,
+          matchedIn: score >= 1 ? ('title' as const) : ('content' as const),
+        })),
     };
+  }
+
+  private searchCatalogCache: { at: number; data: Promise<SearchCatalog> } | null = null;
+
+  /**
+   * Títulos do catálogo publicado, já normalizados para a busca.
+   * ponytail: cache em memória por instância, 60 s; aula recém-publicada
+   * aparece na busca em até um minuto.
+   */
+  private loadSearchCatalog(): Promise<SearchCatalog> {
+    const cached = this.searchCatalogCache;
+    if (cached && Date.now() - cached.at < SEARCH_CATALOG_TTL_MS) return cached.data;
+
+    const data = (async (): Promise<SearchCatalog> => {
+      const [courses, modules, videos] = await Promise.all([
+        this.prisma.course.findMany({
+          where: { deletedAt: null, isPublished: true },
+          select: {
+            id: true,
+            title: true,
+            description: true,
+            thumbnail: true,
+            thumbnailHorizontal: true,
+            thumbnailVertical: true,
+            instructorName: true,
+            instructorTitle: true,
+            instructor: { select: { name: true } },
+          },
+          orderBy: [{ position: 'asc' }, { createdAt: 'desc' }],
+        }),
+        this.prisma.module.findMany({
+          where: { deletedAt: null, course: { deletedAt: null, isPublished: true } },
+          select: { id: true, title: true, course: { select: { id: true, title: true } } },
+        }),
+        this.prisma.video.findMany({
+          where: {
+            deletedAt: null,
+            isPublished: true,
+            module: {
+              deletedAt: null,
+              course: { deletedAt: null, isPublished: true },
+            },
+          },
+          select: {
+            id: true,
+            title: true,
+            description: true,
+            duration: true,
+            module: {
+              select: {
+                id: true,
+                title: true,
+                course: { select: { id: true, title: true } },
+              },
+            },
+          },
+        }),
+      ]);
+
+      const lessonCounts = new Map<string, number>();
+      for (const v of videos) {
+        const courseId = v.module.course.id;
+        lessonCounts.set(courseId, (lessonCounts.get(courseId) ?? 0) + 1);
+      }
+
+      return {
+        courses: courses.map((c) => ({
+          ...c,
+          lessonsCount: lessonCounts.get(c.id) ?? 0,
+          nTitle: normalizeSearch(c.title),
+          nDescription: normalizeSearch(c.description),
+        })),
+        modules: modules.map((m) => ({
+          id: m.id,
+          title: m.title,
+          courseId: m.course.id,
+          courseTitle: m.course.title,
+          nTitle: normalizeSearch(m.title),
+        })),
+        videos: videos.map((v) => ({
+          id: v.id,
+          title: v.title,
+          duration: v.duration,
+          moduleTitle: v.module.title,
+          courseId: v.module.course.id,
+          courseTitle: v.module.course.title,
+          nTitle: normalizeSearch(v.title),
+          nDescription: normalizeSearch(v.description),
+        })),
+      };
+    })();
+
+    this.searchCatalogCache = { at: Date.now(), data };
+    // Falha não fica em cache: a próxima busca tenta de novo.
+    data.catch(() => {
+      if (this.searchCatalogCache?.data === data) this.searchCatalogCache = null;
+    });
+    return data;
   }
 
   /**
