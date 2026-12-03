@@ -10,6 +10,9 @@ import { Course } from '@prisma/client';
 import { containsAllTokens, minTitleScore, normalizeSearch, scoreTitle } from './catalog-search';
 
 const SEARCH_CATALOG_TTL_MS = 60_000;
+// Mesmas posições nas duas: translate() troca caractere a caractere.
+const ACCENTED = 'áàâãäéèêëíìîïóòôõöúùûüçñ';
+const UNACCENTED = 'aaaaaeeeeiiiiooooouuuucn';
 
 interface SearchCatalog {
   courses: {
@@ -136,16 +139,24 @@ export class CoursesService {
 
     const catalog = await this.loadSearchCatalog();
 
-    // Aulas que MENCIONAM o termo no conteúdo falado (transcrição Whisper).
+    // Aulas que MENCIONAM o termo no conteúdo falado (trechos da legenda).
     // Aluno raramente sabe o título exato da aula ("TPLO" não está no título,
-    // mas está na transcrição). ILIKE seq-scan é ok no volume atual.
-    const pattern = `%${raw.replace(/[\\%_]/g, '\\$&')}%`;
-    const transcriptRows = await this.prisma.$queryRaw<{ videoId: string }[]>`
-      SELECT DISTINCT "videoId" FROM transcript_embeddings
-      WHERE "chunkText" ILIKE ${pattern}
+    // mas é dito na aula). Sem acento dos dois lados via translate(): o
+    // usuário da aplicação não pode criar a extensão unaccent no Cloud SQL.
+    // `q` já vem só com [a-z0-9 ], então não há curinga de LIKE a escapar.
+    // ponytail: seq-scan em ~12 mil trechos; se pesar, coluna normalizada + índice.
+    const transcriptRows = await this.prisma.$queryRaw<{ videoId: string; hits: number }[]>`
+      SELECT "videoId", COUNT(*)::int AS hits
+      FROM transcript_embeddings
+      WHERE translate(lower("chunkText"), ${ACCENTED}, ${UNACCENTED}) LIKE ${`%${q}%`}
+      GROUP BY "videoId"
+      ORDER BY hits DESC
       LIMIT 50
     `;
-    const mentioned = new Set(transcriptRows.map((r) => r.videoId));
+    // Mais menções = mais relevante, sempre abaixo de título/descrição (>= 1).
+    const mentions = new Map(
+      transcriptRows.map((r) => [r.videoId, 0.5 + Math.min(r.hits, 400) / 1000]),
+    );
 
     const score = <T extends { id: string; nTitle: string; nDescription?: string }>(
       rows: T[],
@@ -162,7 +173,7 @@ export class CoursesService {
 
     const courses = score(catalog.courses);
     const modules = score(catalog.modules);
-    const videos = score(catalog.videos, (v) => (mentioned.has(v.id) ? 0.5 : 0));
+    const videos = score(catalog.videos, (v) => mentions.get(v.id) ?? 0);
     const floor = minTitleScore([...courses, ...modules, ...videos].map((r) => r.title));
 
     const rank = <R extends { row: { nTitle: string }; title: number; other: number }>(rows: R[]) =>

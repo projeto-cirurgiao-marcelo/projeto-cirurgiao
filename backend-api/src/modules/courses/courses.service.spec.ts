@@ -368,7 +368,9 @@ describe('CoursesService', () => {
       ({ id, title, description, duration: 600, module: mod }) as any;
 
     const mockCatalog = (videos: any[], transcriptVideoIds: string[] = []) => {
-      prisma.$queryRaw.mockResolvedValue(transcriptVideoIds.map((videoId) => ({ videoId })));
+      prisma.$queryRaw.mockResolvedValue(
+        transcriptVideoIds.map((videoId, i) => ({ videoId, hits: i + 1 })),
+      );
       prisma.course.findMany.mockResolvedValue([
         { ...course, description: null, instructor: { name: 'Dr. A' } } as any,
       ]);
@@ -430,11 +432,12 @@ describe('CoursesService', () => {
       mockCatalog(
         [
           video('mencao', 'Osteotomia de nivelamento'),
+          video('mencao-forte', 'Ruptura do ligamento cruzado'),
           video('descricao', 'Joelho', 'Indicações da técnica TPLO'),
           video('titulo', 'Técnica TPLO passo a passo'),
           video('parecido', 'Tipo de fio'),
         ],
-        ['mencao'],
+        ['mencao', 'mencao-forte'],
       );
 
       const result = await service.searchCatalog('TPLO');
@@ -442,8 +445,11 @@ describe('CoursesService', () => {
       expect(result.videos.map((v) => [v.id, v.matchedIn])).toEqual([
         ['titulo', 'title'],
         ['descricao', 'title'],
+        ['mencao-forte', 'content'],
         ['mencao', 'content'],
       ]);
+      // a comparação com a transcrição usa o termo já sem acento/maiúsculas
+      expect(prisma.$queryRaw.mock.calls[0]).toContain('%tplo%');
     });
 
     it('sem título com todas as palavras, cai para casamento parcial', async () => {
