@@ -224,7 +224,8 @@ export class QuizzesService {
   /**
    * Questão que os alunos mais erram — card "A mais errada da semana" da Home
    * do app. Tenta os últimos 7 dias; sem amostra, cai para todo o histórico;
-   * sem nada elegível, null (o app esconde o card). Não devolve alternativas
+   * sem nada elegível, null (o app mostra o card sem estatística). Conta a
+   * primeira resposta de cada aluno por questão. Não devolve alternativas
    * nem gabarito.
    */
   async getMostMissedQuestion(): Promise<MostMissedQuestion | null> {
@@ -235,7 +236,15 @@ export class QuizzesService {
                v."id" AS "videoId", m."courseId",
                COUNT(*)::int AS "answers",
                COUNT(*) FILTER (WHERE NOT a."isCorrect")::int AS "wrong"
-        FROM "quiz_answers" a
+        FROM (
+          -- Uma resposta por aluno e questão (a primeira): refazer o quiz não
+          -- infla a amostra, e "N em cada 10 colegas" conta pessoas.
+          SELECT DISTINCT ON (ans."questionId", att."userId")
+                 ans."questionId", ans."isCorrect", ans."createdAt"
+          FROM "quiz_answers" ans
+          JOIN "quiz_attempts" att ON att."id" = ans."attemptId"
+          ORDER BY ans."questionId", att."userId", ans."createdAt"
+        ) a
         JOIN "quiz_questions" qq ON qq."id" = a."questionId"
         JOIN "quizzes" q ON q."id" = qq."quizId"
         JOIN "videos" v ON v."id" = q."videoId"
