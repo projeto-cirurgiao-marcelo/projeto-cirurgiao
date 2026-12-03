@@ -2,7 +2,7 @@
  * Card do Quiz na Home: a questão que os colegas mais erram, com a proporção
  * em 10 barrinhas. Mesmo cartão claro do LivesSavedBanner.
  * Dado: GET /quizzes/most-missed; sem amostra o backend devolve null e o card
- * não aparece.
+ * entra em modo provocação (pergunta + placar vazio, sem estatística).
  * Ainda sem toque: o destino (responder a questão) entra depois — os ids para
  * isso (courseId/videoId/quizId) já vêm no dado.
  */
@@ -39,33 +39,43 @@ function Bar({ index, wrong, animate }: { index: number; wrong: boolean; animate
 
 export function QuizMostMissedCard({ data }: { data: MostMissedQuestion | null }) {
   const reduceMotion = useReducedMotion();
-  if (!data) return null;
 
-  const title = `${data.wrongPer10} em cada 10 colegas erraram esta.`;
-  const label = data.period === 'week' ? 'Quiz · a mais errada da semana' : 'Quiz · a mais errada';
+  // Sem amostra real (backend devolve null): modo provocação — a pergunta e o
+  // placar vazio, sem número. Estatística só aparece quando existe de verdade.
+  const label = !data
+    ? 'Quiz · desafio'
+    : data.period === 'week'
+      ? 'Quiz · a mais errada da semana'
+      : 'Quiz · a mais errada';
+  const title = data ? `${data.wrongPer10} em cada 10 colegas erraram esta.` : 'Você acertaria esta de primeira?';
+  const question = data?.question ?? TEASER_QUESTION;
+  const foot = data ? `com base em ${data.answers} respostas` : 'placar dos colegas: em breve';
 
   return (
-    <View style={styles.card} accessible accessibilityLabel={`${label}. ${title} ${data.question}`}>
+    <View style={styles.card} accessible accessibilityLabel={`${label}. ${title} ${question}`}>
       <Text style={styles.cap}>{label}</Text>
 
       <View style={styles.headline}>
         <View style={styles.bars}>
           {Array.from({ length: 10 }, (_, i) => (
-            <Bar key={i} index={i} wrong={i < data.wrongPer10} animate={!reduceMotion} />
+            <Bar key={i} index={i} wrong={!!data && i < data.wrongPer10} animate={!reduceMotion} />
           ))}
         </View>
         <Text style={styles.title}>{title}</Text>
       </View>
 
       <Text style={styles.question} numberOfLines={3}>
-        {data.question}
+        {question}
       </Text>
 
       <View style={styles.rule} />
-      <Text style={styles.sample}>com base em {data.answers} respostas</Text>
+      <Text style={styles.sample}>{foot}</Text>
     </View>
   );
 }
+
+// ponytail: uma pergunta fixa; vira rotação/endpoint quando o quiz avulso existir.
+const TEASER_QUESTION = 'Na gastropexia incisional, qual camada deve ser incluída na sutura?';
 
 const styles = StyleSheet.create({
   card: {
