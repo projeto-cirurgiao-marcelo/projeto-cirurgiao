@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, BadRequestException, ConflictException, Logger } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ConflictException, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../shared/prisma/prisma.service';
 import { CloudflareStreamService } from '../cloudflare/cloudflare-stream.service';
@@ -10,6 +10,7 @@ import { deriveR2Basename } from './utils/r2-basename';
 import { UpdateVideoDto } from './dto/update-video.dto';
 import { ReorderVideosDto } from './dto/reorder-videos.dto';
 import { AuditService } from '../../shared/audit/audit.service';
+import { TranscriptChunkingService } from '../ai-chat/services/transcript-chunking.service';
 import { AUDIT_ACTIONS } from '../../shared/audit/audit.constants';
 import { Video } from '@prisma/client';
 import { spawn } from 'child_process';
@@ -93,7 +94,20 @@ export class VideosService {
     private cloudflareR2: CloudflareR2Service,
     private audit: AuditService,
     private configService: ConfigService,
+    @Optional() private transcriptChunking?: TranscriptChunkingService,
   ) {}
+
+  /**
+   * Grava os trechos da legenda (busca "pelo que é falado na aula") sem
+   * segurar a resposta do cadastro. Falha só vai pro log: a repescagem é
+   * `scripts/index-transcripts.ts`.
+   */
+  private indexTranscriptInBackground(video: { id: string; hlsUrl?: string | null }): void {
+    if (!video.hlsUrl || !this.transcriptChunking) return;
+    this.transcriptChunking
+      .processTranscript(video.id)
+      .catch((err) => this.logger.warn(`Transcrição do vídeo ${video.id} não indexada: ${err?.message}`));
+  }
 
   /**
    * Extract a single-frame JPEG thumbnail from an R2-hosted HLS playlist
@@ -440,6 +454,7 @@ export class VideosService {
 
       this.logger.log(`Video created: ${video.id} for module ${moduleId}`);
 
+      this.indexTranscriptInBackground(video);
       return video;
     } catch (error) {
       this.logger.error('Error creating video', error);
@@ -633,6 +648,7 @@ export class VideosService {
     this.logger.log(
       `R2/HLS video created: ${video.id} (module ${moduleId}, captionsEmbedded=${captionsEmbedded}, r2Basename=${video.r2Basename})`,
     );
+    this.indexTranscriptInBackground(video);
     return video;
   }
 
@@ -690,6 +706,7 @@ export class VideosService {
     this.logger.log(
       `R2/HLS video restored: ${video.id} (was soft-deleted; new module=${moduleId})`,
     );
+    this.indexTranscriptInBackground(video);
     return video;
   }
 
