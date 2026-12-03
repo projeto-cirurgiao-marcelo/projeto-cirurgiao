@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../../shared/prisma/prisma.service';
 import { VttTextService } from '../../../shared/vtt/vtt-text.service';
+import { normalizeSearch } from '../../courses/catalog-search';
 
 export interface TranscriptChunk {
   videoId: string;
@@ -139,6 +140,7 @@ export class TranscriptChunkingService {
         videoId: chunk.videoId,
         chunkIndex: chunk.chunkIndex,
         chunkText: chunk.chunkText,
+        searchText: normalizeSearch(chunk.chunkText),
         startTime: chunk.startTime,
         endTime: chunk.endTime,
         isIndexed: false,

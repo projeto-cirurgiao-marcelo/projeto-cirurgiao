@@ -10,9 +10,6 @@ import { Course } from '@prisma/client';
 import { containsAllTokens, minTitleScore, normalizeSearch, scoreTitle } from './catalog-search';
 
 const SEARCH_CATALOG_TTL_MS = 60_000;
-// Mesmas posições nas duas: translate() troca caractere a caractere.
-const ACCENTED = 'áàâãäéèêëíìîïóòôõöúùûüçñ';
-const UNACCENTED = 'aaaaaeeeeiiiiooooouuuucn';
 
 interface SearchCatalog {
   courses: {
@@ -141,14 +138,13 @@ export class CoursesService {
 
     // Aulas que MENCIONAM o termo no conteúdo falado (trechos da legenda).
     // Aluno raramente sabe o título exato da aula ("TPLO" não está no título,
-    // mas é dito na aula). Sem acento dos dois lados via translate(): o
-    // usuário da aplicação não pode criar a extensão unaccent no Cloud SQL.
-    // `q` já vem só com [a-z0-9 ], então não há curinga de LIKE a escapar.
-    // ponytail: seq-scan em ~12 mil trechos; se pesar, coluna normalizada + índice.
+    // mas é dito na aula). `searchText` é o trecho já passado por
+    // normalizeSearch, como `q` — que só tem [a-z0-9 ], sem curinga a escapar.
+    // ponytail: seq-scan (~30 ms em 8 mil trechos); índice trigram se crescer.
     const transcriptRows = await this.prisma.$queryRaw<{ videoId: string; hits: number }[]>`
       SELECT "videoId", COUNT(*)::int AS hits
       FROM transcript_embeddings
-      WHERE translate(lower("chunkText"), ${ACCENTED}, ${UNACCENTED}) LIKE ${`%${q}%`}
+      WHERE "searchText" LIKE ${`%${q}%`}
       GROUP BY "videoId"
       ORDER BY hits DESC
       LIMIT 50
