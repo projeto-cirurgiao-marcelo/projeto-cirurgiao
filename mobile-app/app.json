@@ -3,6 +3,12 @@
     "name": "Projeto Cirurgião",
     "slug": "projeto-cirurgiao",
     "version": "1.0.1",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/c048ea29-2617-43af-a299-059c5d53b016"
+    },
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
