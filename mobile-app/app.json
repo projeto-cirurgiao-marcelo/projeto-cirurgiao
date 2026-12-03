@@ -2,7 +2,7 @@
   "expo": {
     "name": "Projeto Cirurgião",
     "slug": "projeto-cirurgiao",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "runtimeVersion": {
       "policy": "appVersion"
     },
@@ -69,7 +69,11 @@
           "microphonePermission": false
         }
       ],
-      "expo-iap"
+      "expo-iap",
+      [
+        "expo-build-properties",
+        { "android": { "enableMinifyInReleaseBuilds": true } }
+      ]
     ],
     "newArchEnabled": true,
     "experiments": {
