@@ -635,6 +635,8 @@ model TranscriptEmbedding {
   videoId    String
   chunkIndex Int
   chunkText  String
+  // chunkText sem acento/maiúsculas/pontuação (normalizeSearch): busca por LIKE.
+  searchText String?
   startTime  Float
   endTime    Float
   isIndexed  Boolean                @default(false)
