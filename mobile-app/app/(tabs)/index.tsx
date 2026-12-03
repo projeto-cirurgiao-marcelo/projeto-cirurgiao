@@ -151,8 +151,8 @@ export default function HomeScreen() {
   // Temas: as 3 áreas fixas (mesma regra da home do web)
   const areas = useMemo(() => buildCourseAreas(allCourses), [allCourses]);
 
-  // Busca expandida: cursos + aulas + módulos
-  const searchResults = useMemo((): SearchResult[] => {
+  // Busca local (só texto exato): aparece na hora e é a reserva sem internet.
+  const localSearchResults = useMemo((): SearchResult[] => {
     if (!searchQuery.trim() || searchQuery.length < 2) return [];
     const q = searchQuery.toLowerCase();
     const results: SearchResult[] = [];
@@ -209,6 +209,70 @@ export default function HomeScreen() {
 
     return results.slice(0, 15); // Limitar a 15 resultados
   }, [searchQuery, allCourses]);
+
+  // Busca no servidor: sem acento e tolerante a erro de digitação.
+  // null = ainda sem resposta (ou falhou): vale a busca local.
+  const [serverSearch, setServerSearch] = useState<{ q: string; results: SearchResult[] } | null>(null);
+  const [isSearching, setIsSearching] = useState(false);
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (q.length < 2) {
+      setIsSearching(false);
+      return;
+    }
+    let stale = false;
+    setIsSearching(true);
+    const timer = setTimeout(async () => {
+      try {
+        const found = await coursesService.searchCatalog(q);
+        if (stale) return;
+        setServerSearch({
+          q,
+          results: [
+            ...found.courses.map((c): SearchResult => ({
+              type: 'course',
+              id: c.id,
+              title: c.title,
+              subtitle: c.instructorName || c.instructor?.name ? `por ${c.instructorName || c.instructor?.name}` : 'Curso',
+              courseId: c.id,
+              icon: 'book-outline',
+            })),
+            ...(found.modules ?? []).map((m): SearchResult => ({
+              type: 'module',
+              id: m.id,
+              title: m.title,
+              subtitle: m.courseTitle,
+              courseId: m.courseId,
+              moduleId: m.id,
+              icon: 'folder-outline',
+            })),
+            ...found.videos.map((v): SearchResult => ({
+              type: 'lesson',
+              id: v.id,
+              title: v.title,
+              subtitle:
+                v.matchedIn === 'content'
+                  ? `Mencionado na aula · ${v.courseTitle}`
+                  : `${v.moduleTitle} · ${v.courseTitle}`,
+              courseId: v.courseId,
+              icon: 'play-circle-outline',
+            })),
+          ].slice(0, 15),
+        });
+      } catch (err) {
+        logger.warn('[Home] busca no servidor falhou; usando a local', err);
+      } finally {
+        if (!stale) setIsSearching(false);
+      }
+    }, 300);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [searchQuery]);
+
+  const searchResults =
+    serverSearch && serverSearch.q === searchQuery.trim() ? serverSearch.results : localSearchResults;
 
   const handleSearchResultPress = (result: SearchResult) => {
     setSearchQuery('');
@@ -390,7 +454,7 @@ export default function HomeScreen() {
                 <View style={styles.searchNoResults}>
                   <Ionicons name="search-outline" size={20} color={Colors.textMuted} />
                   <Text style={styles.searchNoResultsText}>
-                    Nenhum resultado para "{searchQuery}"
+                    {isSearching ? 'Buscando…' : `Nenhum resultado para "${searchQuery}"`}
                   </Text>
                 </View>
               )}
