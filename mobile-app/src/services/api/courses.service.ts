@@ -12,7 +12,26 @@ export interface GetCoursesParams {
   isPublished?: boolean;
 }
 
+/** Resposta de GET /courses/search (busca sem acento e tolerante a erro de digitação). */
+export interface CatalogSearchResult {
+  courses: { id: string; title: string; instructorName?: string | null; instructor?: { name: string } | null }[];
+  modules?: { id: string; title: string; courseId: string; courseTitle: string }[];
+  videos: {
+    id: string;
+    title: string;
+    moduleTitle: string;
+    courseId: string;
+    courseTitle: string;
+    matchedIn?: 'title' | 'content';
+  }[];
+}
+
 export const coursesService = {
+  async searchCatalog(q: string): Promise<CatalogSearchResult> {
+    const response = await apiClient.get<CatalogSearchResult>('/courses/search', { params: { q } });
+    return response.data;
+  },
+
   /**
    * Lista todos os cursos
    * A API pode retornar PaginatedResponse ou Course[] direto
