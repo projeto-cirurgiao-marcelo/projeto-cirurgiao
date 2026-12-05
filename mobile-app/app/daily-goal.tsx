@@ -11,6 +11,7 @@ import Toast from 'react-native-toast-message';
 import { Colors, FontSize, FontWeight, Spacing, BorderRadius } from '../src/constants/colors';
 import { GOAL_OPTIONS } from '../src/services/api/study.service';
 import { useStudyStore } from '../src/stores/study-store';
+import { registerPush } from '../src/lib/push';
 
 export default function DailyGoalScreen() {
   const today = useStudyStore((s) => s.today);
@@ -24,6 +25,8 @@ export default function DailyGoalScreen() {
     setSaving(true);
     try {
       await updateSettings({ dailyGoalMinutes: minutes });
+      // O compromisso é o momento de pedir a permissão dos lembretes.
+      await registerPush(true);
       close();
     } catch {
       Toast.show({ type: 'error', text1: 'Não foi possível salvar a meta', text2: 'Tente de novo em instantes.' });
@@ -38,7 +41,7 @@ export default function DailyGoalScreen() {
         <Text style={styles.cap}>Meta diária</Text>
         <Text style={styles.title}>Você se compromete com quantos minutos diários?</Text>
         <Text style={styles.sub}>
-          Conta o tempo de aula assistida e de quiz. Cumprir a meta mantém a sua sequência de dias.
+          Conta o tempo de aula assistida e de quiz. Cumprir a meta mantém a sua sequência de dias. Se você permitir, o app lembra à noite quando faltar pouco.
         </Text>
 
         <View style={styles.options} accessibilityRole="radiogroup">

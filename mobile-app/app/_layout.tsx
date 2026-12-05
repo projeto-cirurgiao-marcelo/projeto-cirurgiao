@@ -2,6 +2,7 @@
  * Layout raiz do app - Expo Router
  */
 
+import { registerPush } from '../src/lib/push';
 import '../src/global.css';
 import { useEffect, useState } from 'react';
 import { Stack } from 'expo-router';
@@ -41,6 +42,12 @@ export default function RootLayout() {
   // Só autenticado: a confirmação no backend precisa do token do aluno.
   useEffect(() => {
     if (isAuthenticated) void startIapSession();
+  }, [isAuthenticated]);
+
+  // Push: só registra se a permissão já foi dada (o pedido acontece ao
+  // escolher a meta diária). Cobre login novo e troca de token.
+  useEffect(() => {
+    if (isAuthenticated) void registerPush();
   }, [isAuthenticated]);
 
   if (!sessionReady) {

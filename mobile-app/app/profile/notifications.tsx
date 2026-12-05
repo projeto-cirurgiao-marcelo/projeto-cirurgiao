@@ -12,6 +12,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useGamificationStore } from '../../src/stores/gamification-store';
+import { StudyRemindersCard } from '../../src/components/profile/StudyRemindersCard';
 import type { GamificationEvent } from '../../src/types/gamification.types';
 import {
   Colors,
@@ -194,6 +195,7 @@ export default function NotificationsScreen() {
               colors={[Colors.accent]}
             />
           }
+          ListHeaderComponent={<StudyRemindersCard />}
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
               <View style={styles.emptyIcon}>
