@@ -2,7 +2,7 @@
   "expo": {
     "name": "Projeto Cirurgião",
     "slug": "projeto-cirurgiao",
-    "version": "1.0.2",
+    "version": "1.0.3",
     "runtimeVersion": {
       "policy": "appVersion"
     },
@@ -43,6 +43,7 @@
     },
     "plugins": [
       "expo-router",
+      "expo-notifications",
       [
         "expo-splash-screen",
         {

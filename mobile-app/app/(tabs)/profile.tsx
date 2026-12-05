@@ -2,6 +2,7 @@
  * Tela de Perfil - Conectada ao AuthStore
  */
 
+import { unregisterPush } from '../../src/lib/push';
 import { useMemo, useEffect } from 'react';
 import {
   View,
@@ -88,6 +89,7 @@ export default function ProfileScreen() {
           text: 'Sair',
           style: 'destructive',
           onPress: async () => {
+            await unregisterPush();
             await logout();
             router.replace('/(auth)/login');
           },
