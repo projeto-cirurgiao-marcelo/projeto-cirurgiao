@@ -10,20 +10,25 @@ datasource db {
 }
 
 model User {
-  id              String    @id @default(uuid())
-  email           String    @unique
+  id               String    @id @default(uuid())
+  email            String    @unique
   // Identidade canônica no Firebase Auth. Nullable enquanto existir User
   // sem conta Firebase correspondente (ver scripts/backfill-firebase-uid.ts).
-  firebaseUid     String?   @unique
-  password        String
-  name            String
-  role            Role      @default(STUDENT)
-  isActive        Boolean   @default(true)
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
-  deletedAt       DateTime?
-  audioPreference AudioPref @default(AUTO)
-  timezone        String    @default("America/Sao_Paulo")
+  firebaseUid      String?   @unique
+  password         String
+  name             String
+  role             Role      @default(STUDENT)
+  isActive         Boolean   @default(true)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  deletedAt        DateTime?
+  audioPreference  AudioPref @default(AUTO)
+  timezone         String    @default("America/Sao_Paulo")
+  /// Meta diária de estudo escolhida pelo aluno (5/10/15/30). Nulo = ainda não
+  /// escolheu; o StudyService usa 10.
+  dailyGoalMinutes Int?
+  pushRoutine      Boolean   @default(true)
+  pushStreak       Boolean   @default(true)
 
   auditLogs              AuditLog[]
   chatConversations      ChatConversation[]
@@ -42,6 +47,8 @@ model User {
   quizAttempts           QuizAttempt[]
   refreshTokens          RefreshToken[]
   devices                UserDevice[]
+  studyDays              UserStudyDay[]
+  pushTokens             PushToken[]
   tokenUsageDaily        TokenUsageDaily[]
   userBadges             UserBadge[]
   user_mastery           user_mastery[]
@@ -79,6 +86,50 @@ model UserProfile {
   user                User     @relation(fields: [userId], references: [id])
 
   @@map("user_profiles")
+}
+
+/// Um dia de estudo do aluno, no fuso dele (User.timezone). `seconds` soma vídeo
+/// tocando (creditado a cada POST /progress) e tempo de quiz. Ver StudyService.
+model UserStudyDay {
+  id           String    @id @default(uuid())
+  userId       String
+  localDate    String
+  seconds      Int       @default(0)
+  firstStudyAt DateTime  @default(now())
+  lastCreditAt DateTime  @default(now())
+  goalMetAt    DateTime?
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, localDate])
+  @@index([lastCreditAt])
+  @@map("user_study_days")
+}
+
+/// Token de push (Expo) do aparelho. Apagado no logout e quando o aparelho é derrubado.
+model PushToken {
+  id        String   @id @default(uuid())
+  userId    String
+  deviceId  String
+  token     String   @unique
+  platform  String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, deviceId])
+  @@map("push_tokens")
+}
+
+/// Um push enviado. O índice único é o teto de 1 por categoria por dia.
+model PushLog {
+  id        String   @id @default(uuid())
+  userId    String
+  category  String
+  localDate String
+  sentAt    DateTime @default(now())
+
+  @@unique([userId, category, localDate])
+  @@map("push_logs")
 }
 
 /// Dispositivo que já usou a conta (X-Device-Id do cliente). revokedAt != null =
