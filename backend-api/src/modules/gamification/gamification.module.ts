@@ -20,6 +20,6 @@ import { XpCalculatorService } from './xp-calculator.service';
     ChallengesService,
     XpCalculatorService,
   ],
-  exports: [GamificationService, XpService, XpCalculatorService],
+  exports: [GamificationService, XpService, XpCalculatorService, StreakService],
 })
 export class GamificationModule {}
