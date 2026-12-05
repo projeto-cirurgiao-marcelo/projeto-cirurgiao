@@ -41,8 +41,8 @@ export class GamificationService {
 
       if (xpResult.xpAwarded === 0) return; // Ja foi concedido antes
 
-      // 2. Atualiza streak
-      await this.streakService.recordActivity(userId);
+      // A sequência não avança aqui: só quando a meta de estudo do dia é
+      // cumprida (StudyService).
 
       // 3. Avalia badges
       const newBadges = await this.badgesService.evaluateAndUnlockBadges(
@@ -125,7 +125,6 @@ export class GamificationService {
         'Login diário',
         today,
       );
-      await this.streakService.recordActivity(userId);
       // Avalia badges de streak apos login
       await this.badgesService.evaluateAndUnlockBadges(
         userId,

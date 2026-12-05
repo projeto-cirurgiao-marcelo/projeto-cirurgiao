@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../shared/prisma/prisma.service';
 import { AnalyticsService } from '../../shared/analytics/analytics.service';
 import { AnalyticsEvents } from '../../shared/analytics/analytics.events';
+import { localDate, localYesterday } from '../../shared/local-date';
 
 @Injectable()
 export class StreakService {
@@ -12,8 +13,9 @@ export class StreakService {
     private analytics: AnalyticsService,
   ) {}
 
+  /** Chamado só pelo StudyService, quando a meta do dia é cumprida. */
   async recordActivity(userId: string): Promise<void> {
-    const today = this.getTodayString();
+    const { today, yesterday } = await this.days(userId);
     const streak = await this.prisma.userStreak.findUnique({
       where: { userId },
     });
@@ -39,8 +41,6 @@ export class StreakService {
     if (streak.lastActiveDate === today) {
       return;
     }
-
-    const yesterday = this.getYesterdayString();
 
     if (streak.lastActiveDate === yesterday) {
       // Continua streak
@@ -90,11 +90,10 @@ export class StreakService {
       };
     }
 
-    const today = this.getTodayString();
+    const { today, yesterday } = await this.days(userId);
     const todayCompleted = streak.lastActiveDate === today;
 
     // Se nao fez atividade ontem nem hoje, streak efetivo e 0
-    const yesterday = this.getYesterdayString();
     const effectiveStreak =
       streak.lastActiveDate === today || streak.lastActiveDate === yesterday
         ? streak.currentStreak
@@ -109,13 +108,13 @@ export class StreakService {
     };
   }
 
-  private getTodayString(): string {
-    return new Date().toISOString().split('T')[0];
-  }
-
-  private getYesterdayString(): string {
-    const d = new Date();
-    d.setDate(d.getDate() - 1);
-    return d.toISOString().split('T')[0];
+  /** Hoje e ontem no fuso do aluno (o dia não vira às 21h de Brasília). */
+  private async days(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { timezone: true },
+    });
+    const tz = user?.timezone ?? 'America/Sao_Paulo';
+    return { today: localDate(tz), yesterday: localYesterday(tz) };
   }
 }
