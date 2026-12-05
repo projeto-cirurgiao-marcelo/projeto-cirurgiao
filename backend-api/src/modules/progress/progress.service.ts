@@ -2,6 +2,7 @@ import { Injectable, NotFoundException, ForbiddenException, Logger } from '@nest
 import { PrismaService } from '../../shared/prisma/prisma.service';
 import { GamificationService } from '../gamification/gamification.service';
 import { AccessService } from '../showcases/access.service';
+import { StudyService } from '../study/study.service';
 import { SaveProgressDto, UpdateProgressDto } from './dto/save-progress.dto';
 import { Progress } from '@prisma/client';
 
@@ -44,6 +45,7 @@ export class ProgressService {
     private prisma: PrismaService,
     private gamificationService: GamificationService,
     private accessService: AccessService,
+    private studyService: StudyService,
   ) {}
 
   /**
@@ -85,6 +87,9 @@ export class ProgressService {
       }
 
       await this.assertVideoAccess(actor, videoId);
+
+      // Cada progresso salvo conta como tempo de estudo do dia (meta diária).
+      await this.studyService.creditWatch(userId);
 
       // Atualizar duração do vídeo se reportada pelo player e ainda não definida
       if (videoDuration && videoDuration > 0 && (!video.duration || video.duration === 0)) {

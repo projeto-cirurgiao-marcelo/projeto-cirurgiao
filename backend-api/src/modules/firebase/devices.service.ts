@@ -95,13 +95,17 @@ export class DevicesService {
     const active = await this.prisma.userDevice.findMany({
       where: { userId, revokedAt: null },
       orderBy: { lastSeenAt: 'desc' },
-      select: { id: true },
+      select: { id: true, deviceId: true },
     });
-    const excess = active.slice(this.maxActive).map((d) => d.id);
+    const dropped = active.slice(this.maxActive);
+    const excess = dropped.map((d) => d.id);
     if (excess.length === 0) return 0;
     await this.prisma.userDevice.updateMany({
       where: { id: { in: excess } },
       data: { revokedAt: new Date() },
+    });
+    await this.prisma.pushToken.deleteMany({
+      where: { userId, deviceId: { in: dropped.map((d) => d.deviceId) } },
     });
     this.logger.log(`user ${userId}: ${excess.length} dispositivo(s) derrubado(s) por limite (${this.maxActive})`);
     return excess.length;
@@ -125,6 +129,13 @@ export class DevicesService {
       data: { revokedAt: new Date() },
     });
     if (count === 0) throw new NotFoundException('Dispositivo não encontrado');
+    const device = await this.prisma.userDevice.findUnique({ where: { id }, select: { deviceId: true } });
+    if (device) await this.dropPushToken(userId, device.deviceId);
+  }
+
+  /** Aparelho derrubado para de receber push. */
+  private dropPushToken(userId: string, deviceId: string) {
+    return this.prisma.pushToken.deleteMany({ where: { userId, deviceId } });
   }
 
   async revokeByDeviceId(userId: string, deviceId: string): Promise<void> {
@@ -132,5 +143,6 @@ export class DevicesService {
       where: { userId, deviceId, revokedAt: null },
       data: { revokedAt: new Date() },
     });
+    await this.dropPushToken(userId, deviceId);
   }
 }
