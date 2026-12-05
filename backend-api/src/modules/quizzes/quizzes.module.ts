@@ -10,6 +10,7 @@ import { QuizProcessor } from './quiz.processor';
 import { QuizGeneratorService } from './quiz-generator.service';
 import { QuizAttemptsService } from './quiz-attempts.service';
 import { GamificationModule } from '../gamification/gamification.module';
+import { StudyModule } from '../study/study.module';
 import { UserThrottlerModule } from '../../shared/throttler/user-throttler.module';
 
 @Module({
@@ -20,6 +21,7 @@ import { UserThrottlerModule } from '../../shared/throttler/user-throttler.modul
     AiSummariesModule,
     VttModule,
     GamificationModule,
+    StudyModule,
     UserThrottlerModule,
   ],
   controllers: [QuizzesController],

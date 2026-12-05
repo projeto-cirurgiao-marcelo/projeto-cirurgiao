@@ -40,6 +40,7 @@ import { ShowcasesModule } from './modules/showcases/showcases.module';
 import { WebhooksModule } from './modules/webhooks/webhooks.module';
 import { LivesSavedModule } from './modules/lives-saved/lives-saved.module';
 import { BannersModule } from './modules/banners/banners.module';
+import { StudyModule } from './modules/study/study.module';
 import { HealthController } from './modules/health/health.controller';
 
 @Module({
@@ -109,6 +110,7 @@ import { HealthController } from './modules/health/health.controller';
     WebhooksModule,
     LivesSavedModule,
     BannersModule,
+    StudyModule,
   ],
   controllers: [HealthController],
   providers: [

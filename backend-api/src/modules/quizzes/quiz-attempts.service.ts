@@ -13,6 +13,7 @@ import { QuizResult } from './interfaces/quiz.interface';
 import { AnalyticsService } from '../../shared/analytics/analytics.service';
 import { AnalyticsEvents } from '../../shared/analytics/analytics.events';
 import { Difficulty } from '@prisma/client';
+import { StudyService } from '../study/study.service';
 
 @Injectable()
 export class QuizAttemptsService {
@@ -24,6 +25,7 @@ export class QuizAttemptsService {
     private gamificationService: GamificationService,
     private xpCalculator: XpCalculatorService,
     private analytics: AnalyticsService,
+    private studyService: StudyService,
   ) {}
 
   /**
@@ -93,6 +95,8 @@ export class QuizAttemptsService {
     this.logger.log(
       `Quiz ${quizId} corrected: ${correctCount}/${totalQuestions} correct, score: ${score}%, passed: ${passed}`,
     );
+
+    await this.studyService.creditQuiz(userId, dto.totalTimeSpent);
 
     // 5. Salvar tentativa no banco
     const attempt = await this.prisma.quizAttempt.create({
