@@ -18,7 +18,7 @@ import {
   ActivityIndicator,
   Image,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -32,6 +32,8 @@ import {
 import { bannersService, type HomeBanner } from '../../src/services/api/banners.service';
 import { HomeBannerCarousel } from '../../src/components/home/HomeBannerCarousel';
 import { QuizMostMissedCard } from '../../src/components/home/QuizMostMissedCard';
+import { TodayGoalCard } from '../../src/components/home/TodayGoalCard';
+import { useStudyStore } from '../../src/stores/study-store';
 import { quizzesService, type MostMissedQuestion } from '../../src/services/api/quizzes.service';
 import { ShowcaseCard } from '../../src/components/course/ShowcaseCard';
 import { LockedShowcaseCard } from '../../src/components/course/LockedShowcaseCard';
@@ -115,6 +117,20 @@ export default function HomeScreen() {
   }, []);
 
   const { onlineSince } = useNetworkStatus();
+
+  // Meta do dia: atualiza a cada volta à Home (o aluno acabou de estudar) e,
+  // uma única vez por aparelho, convida quem ainda não escolheu a meta.
+  useFocusEffect(
+    useCallback(() => {
+      void useStudyStore.getState().refresh().then(() => {
+        const { today, goalPromptSeen, markGoalPromptSeen } = useStudyStore.getState();
+        if (today && !today.goalChosen && !goalPromptSeen) {
+          markGoalPromptSeen();
+          router.push('/daily-goal' as any);
+        }
+      });
+    }, []),
+  );
 
   useEffect(() => {
     loadData();
@@ -462,7 +478,8 @@ export default function HomeScreen() {
           )}
         </View>
 
-        {/* Banners do admin: somem enquanto o aluno está buscando. */}
+        {/* Meta do dia e banners do admin: somem enquanto o aluno está buscando. */}
+        {searchQuery.trim() === '' && <TodayGoalCard />}
         {searchQuery.trim() === '' && <HomeBannerCarousel banners={banners} />}
 
         {/* ============================================ */}
