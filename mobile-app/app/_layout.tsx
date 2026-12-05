@@ -69,6 +69,7 @@ export default function RootLayout() {
           <Stack.Screen name="forum" />
           <Stack.Screen name="profile" />
           <Stack.Screen name="lives-saved" />
+          <Stack.Screen name="daily-goal" />
         </Stack.Protected>
       </Stack>
       {isAuthenticated && <GamificationCelebrationProvider />}
